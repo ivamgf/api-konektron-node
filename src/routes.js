@@ -2,6 +2,7 @@ import { Router } from 'express';
 import pkg from '../package.json' with { type: 'json' };
 import { env } from '#config/env.js';
 import { db } from '#database/connection.js';
+import { mailHealth } from '#services/mailer.js';
 import docsRoutes from './docs/docs.routes.js';
 import authRoutes from '#modules/auth/auth.routes.js';
 import profileRoutes from '#modules/profiles/profiles.routes.js';
@@ -28,7 +29,8 @@ router.get('/', (req, res) => {
 });
 
 router.get('/health', async (_req, res) => {
-  const base = { version: pkg.version, uptime: Math.round(process.uptime()), node: process.version };
+  // o SMTP fora do ar não derruba o status: a API segue funcionando, só os e-mails falham
+  const base = { version: pkg.version, uptime: Math.round(process.uptime()), node: process.version, ...mailHealth() };
   try {
     await db.raw('select 1');
     res.json({ status: 'ok', db: 'up', ...base });

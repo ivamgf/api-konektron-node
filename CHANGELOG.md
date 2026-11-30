@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.8.1 — 2026-11-30
+
+### Corrigido
+- **E-mails (esqueci a senha, ativação, contato) falhavam em silêncio**: o SMTP agora é conferido na inicialização
+  (`SMTP conectado` ou `SMTP indisponível` no log, com código e resposta do servidor) e o `GET /health` traz
+  `mail` (`up`, `down`, `off` ou `unknown`), `mailError` (só o código, ex.: `EAUTH`, `ETIMEDOUT`) e `mailCheckedAt`.
+  Cada envio atualiza esse estado.
+- Timeouts do SMTP (conexão 15 s, saudação 10 s, socket 30 s) no lugar dos 2 min do nodemailer: com a porta
+  bloqueada, o pedido de "esqueci a senha" não fica mais pendurado.
+
 ## 5.8.0 — 2026-11-13
 
 ### Adicionado
