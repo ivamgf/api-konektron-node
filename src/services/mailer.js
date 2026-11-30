@@ -8,12 +8,47 @@ const transporter = env.SMTP_HOST
       port: env.SMTP_PORT,
       secure: env.SMTP_SECURE === 'true',
       auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD },
+      // padrão do nodemailer é 2 min: com a porta bloqueada no servidor, o pedido ficaria pendurado
+      connectionTimeout: 15_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 30_000,
     })
   : null;
+
+// Estado do SMTP para o /health: off (sem SMTP_HOST), unknown (ainda não conferido), up ou down.
+// Só o código do erro vai para fora (EAUTH, ETIMEDOUT, ESOCKET...); a mensagem completa fica no log.
+const state = { status: transporter ? 'unknown' : 'off', error: null, checkedAt: null };
+const markUp = () => Object.assign(state, { status: 'up', error: null, checkedAt: new Date().toISOString() });
+const markDown = (err) =>
+  Object.assign(state, { status: 'down', error: err?.code ?? 'ERROR', checkedAt: new Date().toISOString() });
+
+export const mailHealth = () => ({
+  mail: state.status,
+  ...(state.error && { mailError: state.error }),
+  ...(state.checkedAt && { mailCheckedAt: state.checkedAt }),
+});
 
 // Titan, Gmail etc. recusam o login sem senha: avisa já na inicialização, não só quando um e-mail falha
 if (transporter && env.SMTP_USER && !env.SMTP_PASSWORD && !env.isTest) {
   logger.warn({ host: env.SMTP_HOST, user: env.SMTP_USER }, 'SMTP_PASSWORD vazio: o envio de e-mails vai falhar (rode npm run mail:test)');
+}
+
+// Confere conexão e login já na inicialização: falha de SMTP aparece no log e no /health, não só quando um
+// usuário pede "esqueci a senha" e o e-mail some em silêncio
+if (transporter && !env.isTest) {
+  transporter
+    .verify()
+    .then(() => {
+      markUp();
+      logger.info({ host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER }, 'SMTP conectado');
+    })
+    .catch((err) => {
+      markDown(err);
+      logger.error(
+        { host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER, code: err.code, response: err.response, message: err.message },
+        'SMTP indisponível: e-mails (ativação, esqueci a senha, contato) não serão enviados',
+      );
+    });
 }
 
 // Texto vindo do usuário dentro de um e-mail HTML
@@ -28,7 +63,13 @@ export async function sendMail({ to, subject, html, replyTo }) {
     logger.warn({ to, subject, html }, 'SMTP não configurado — e-mail apenas registrado no log');
     return;
   }
-  await transporter.sendMail({ from: env.MAIL_FROM, to, subject, html, ...(replyTo && { replyTo }) });
+  try {
+    await transporter.sendMail({ from: env.MAIL_FROM, to, subject, html, ...(replyTo && { replyTo }) });
+    markUp();
+  } catch (err) {
+    markDown(err);
+    throw err;
+  }
 }
 
 export const mailTemplates = {
