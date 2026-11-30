@@ -50,6 +50,15 @@ test('relatório: maturidade de 1 a 5 por dimensão, com alvo, peso e evidência
   }
 });
 
+test('relatório: até 500 fluxos de dados; as outras tabelas seguem com 300', () => {
+  const many = (n, row) => Array.from({ length: n }, (_, i) => ({ ...row, code: `X${i}` }));
+  const flow = { origin: 'F01', destination: 'DW', method: 'api' };
+  const parse = (content) => reportSchema.safeParse({ title: 'x', content });
+  assert.ok(parse({ flows: many(500, flow) }).success);
+  assert.equal(parse({ flows: many(501, flow) }).success, false);
+  assert.equal(parse({ sources: many(301, { type: 'relational' }) }).success, false);
+});
+
 test('plano: fases, atividades, RACI e checklist de entrada em produção', () => {
   const r = planSchema.safeParse({
     title: 'Plano',

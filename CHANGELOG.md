@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.9.0 — 2026-11-30
+
+### Alterado
+- Diagnóstico de dados › Relatório › **Mapeamento dos fluxos de dados**: limite de 300 para **500 fluxos**
+  (`content.flows`). As demais tabelas continuam com 300 linhas.
+
 ## 5.8.1 — 2026-11-30
 
 ### Corrigido

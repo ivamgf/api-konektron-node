@@ -158,7 +158,7 @@ export const reportContentSchema = z.object({
     format: str(100),
     owner: str(200),
     monitored: pick(YES_NO),
-  }),
+  }, 500),
   flowNotes: text(),
   quality: rows({
     sourceCode: str(100),
