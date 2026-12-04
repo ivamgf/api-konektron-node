@@ -59,6 +59,14 @@ test('relatório: até 500 fluxos de dados; as outras tabelas seguem com 300', (
   assert.equal(parse({ sources: many(301, { type: 'relational' }) }).success, false);
 });
 
+test('relatório: até 500 fontes na avaliação da qualidade dos dados', () => {
+  const rows = (n) => Array.from({ length: n }, (_, i) => ({ sourceCode: `F${i}`, completeness: 3, validity: null, evidence: '' }));
+  const parse = (content) => reportSchema.safeParse({ title: 'x', content });
+  assert.ok(parse({ quality: rows(500) }).success);
+  assert.equal(parse({ quality: rows(501) }).success, false);
+  assert.equal(parse({ quality: [{ sourceCode: 'F1', accuracy: 6 }] }).success, false);
+});
+
 test('plano: fases, atividades, RACI e checklist de entrada em produção', () => {
   const r = planSchema.safeParse({
     title: 'Plano',

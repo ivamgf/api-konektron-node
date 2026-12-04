@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.10.0 — 2026-12-04
+
+### Alterado
+- Diagnóstico de dados › Relatório › **Avaliação da qualidade dos dados**: limite de 300 para **500 fontes**
+  (`content.quality`), para a importação CSV do app.
+
 ## 5.9.0 — 2026-11-30
 
 ### Alterado

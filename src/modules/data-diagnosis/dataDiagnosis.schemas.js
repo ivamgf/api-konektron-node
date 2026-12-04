@@ -169,7 +169,7 @@ export const reportContentSchema = z.object({
     uniqueness: score,
     validity: score,
     evidence: str(2000),
-  }),
+  }, 500),
   governance: checks(GOVERNANCE_ITEMS, { situation: str(2000) }),
   personalData: rows({
     sourceCode: str(100),
