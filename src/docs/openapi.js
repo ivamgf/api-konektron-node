@@ -1312,11 +1312,17 @@ const schemas = {
     deck: object({ method: { type: 'string', enum: PMC.ESTIMATION_METHODS }, cards: arrayOf({ type: 'string' }), estimateCards: arrayOf({ type: 'string' }), points: { type: ['object', 'null'] } }),
     people: ref('PmPeople'),
     imported: { type: 'integer' },
-    columns: arrayOf({ allOf: [ref('PmColumn'), object({ tasks: arrayOf({ allOf: [ref('PmTask'), object({ attachmentCount: { type: 'integer' } })] }) })] }),
+    columns: arrayOf({ allOf: [ref('PmColumn'), object({ tasks: arrayOf({ allOf: [ref('PmTask'), object({
+      attachmentCount: { type: 'integer' },
+      userStory: nullable(object({ id: uuid, code: { type: 'string' }, title: { type: 'string' } })),
+      requirement: nullable(object({ id: uuid, code: { type: 'string' }, title: { type: 'string' } })),
+    })] }) })] }),
   }),
   PmSources: object({
     project: nullable(object({ id: uuid, name: { type: 'string' }, type: { type: 'string' } })),
-    userStories: arrayOf({ type: 'object' }), requirements: arrayOf({ type: 'object' }), scrumItems: arrayOf({ type: 'object' }),
+    userStories: arrayOf(object({ id: uuid, code: { type: 'string' }, title: { type: 'string' }, imported: { type: 'boolean' }, taskCount: { type: 'integer', description: 'Tarefas do quadro que desenvolvem a história' } })),
+    requirements: arrayOf(object({ id: uuid, code: { type: 'string' }, title: { type: 'string' }, imported: { type: 'boolean' }, taskCount: { type: 'integer', description: 'Tarefas do quadro que desenvolvem o requisito' } })),
+    scrumItems: arrayOf(object({ id: uuid, code: { type: 'string' }, title: { type: 'string' }, imported: { type: 'boolean' } })),
   }),
   PmAttachment: object({
     id: uuid, taskId: uuid, boardId: uuid, fileName: { type: 'string' }, fileMime: { type: 'string' }, fileSize: { type: 'integer' },

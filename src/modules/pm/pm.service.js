@@ -45,6 +45,27 @@ const estimateFromPoints = (method, points) =>
   points == null ? null : (C.estimateCards(method).find((c) => C.cardPoints(method, c) === Number(points)) ?? null);
 
 // MoSCoW (análise) → prioridade da tarefa
+/** { stories: {id: {id, code, title}}, requirements: {...} } das histórias/requisitos citados pelas tarefas */
+async function workItemRefs(tasks) {
+  const ids = (field) => [...new Set(tasks.map((t) => t[field]).filter(Boolean))];
+  const load = async (table, list) =>
+    list.length ? Object.fromEntries((await db(table).whereIn('id', list).select('id', 'code', 'title')).map((r) => [r.id, r])) : {};
+  const [stories, requirements] = await Promise.all([
+    load('user_stories', ids('userStoryId')),
+    load('requirements', ids('requirementId')),
+  ]);
+  return { stories, requirements };
+}
+
+/** Ao trocar (ou tirar) o projeto do quadro, solta os vínculos com histórias/requisitos de outro projeto */
+async function unlinkWorkItems(trx, board) {
+  for (const [field, table] of [['userStoryId', 'user_stories'], ['requirementId', 'requirements']]) {
+    const q = trx('pm_tasks').where({ boardId: board.id }).whereNotNull(field);
+    if (board.projectId) q.whereNotIn(field, trx(table).where({ projectId: board.projectId }).select('id'));
+    await q.update({ [field]: null });
+  }
+}
+
 const MOSCOW_PRIORITY = { must: 'high', should: 'medium', could: 'low', wont: 'low' };
 
 const STORY_LABELS = {
@@ -200,6 +221,7 @@ export const pmService = {
     if (data.projectId && data.projectId !== board.projectId) await assertCanLinkProject(user, data.projectId);
     return db.transaction(async (trx) => {
       const [updated] = await trx('pm_boards').where({ id: board.id }).update(data).returning('*');
+      if (data.projectId !== undefined && data.projectId !== board.projectId) await unlinkWorkItems(trx, updated);
       const imported = await syncKanban(trx, updated, user.id);
       return { ...updated, imported };
     });
@@ -237,8 +259,14 @@ export const pmService = {
         : null,
     ]);
     const attachmentCount = Object.fromEntries(attachments.map((a) => [a.taskId, Number(a.n)]));
+    const refs = await workItemRefs(tasks);
     const byColumn = Object.groupBy(
-      tasks.map((t) => ({ ...t, attachmentCount: attachmentCount[t.id] ?? 0 })),
+      tasks.map((t) => ({
+        ...t,
+        attachmentCount: attachmentCount[t.id] ?? 0,
+        userStory: refs.stories[t.userStoryId] ?? null,
+        requirement: refs.requirements[t.requirementId] ?? null,
+      })),
       (t) => t.columnId,
     );
     const deck = C.DECKS[board.estimationMethod];
@@ -266,10 +294,25 @@ export const pmService = {
     if (!member) throw invalid('assigneeId', 'O responsável precisa participar do quadro');
   },
 
+  /** A história/o requisito que a tarefa desenvolve precisa ser do projeto ligado ao quadro */
+  async assertWorkItems(board, data) {
+    const checks = [
+      ['userStoryId', 'user_stories', 'História de usuário'],
+      ['requirementId', 'requirements', 'Requisito'],
+    ].filter(([field]) => data[field] != null);
+    if (!checks.length) return;
+    if (!board.projectId) throw invalid(checks[0][0], 'Ligue um projeto ao quadro para escolher histórias e requisitos');
+    for (const [field, table, label] of checks) {
+      const row = await db(table).where({ id: data[field], projectId: board.projectId }).first('id');
+      if (!row) throw invalid(field, `${label} não pertence ao projeto ligado ao quadro`);
+    }
+  },
+
   /** beforeWrite das tarefas (crudRouter): vínculos, estimativa, posição e número */
   async beforeTaskWrite(trx, req, data, id) {
     const { board } = req;
     if (data.assigneeId !== undefined) await this.assertAssignee(board, data.assigneeId);
+    await this.assertWorkItems(board, data);
     if (data.estimate !== undefined) assertEstimate(board.estimationMethod, data.estimate);
     if (id) return;
     await this.assertColumn(trx, board.id, data.columnId);
@@ -316,15 +359,21 @@ export const pmService = {
     if (!project) return { project: null, userStories: [], requirements: [], scrumItems: [] };
     const [userStories, requirements, scrumItems, imported] = await Promise.all([
       db('user_stories').where({ projectId }).orderBy('code')
-        .select('id', 'code', 'title', 'storyPoints', 'priority', 'status'),
+        .select('id', 'code', 'title', 'asA', 'iWant', 'soThat', 'acceptanceCriteria', 'storyPoints', 'priority', 'status'),
       db('requirements').where({ projectId }).orderBy([{ column: 'type' }, { column: 'code' }])
-        .select('id', 'code', 'title', 'type', 'priority', 'status'),
+        .select('id', 'code', 'title', 'description', 'type', 'priority', 'status'),
       db('scrum_items').where({ projectId }).orderBy('position')
         .select('id', 'code', 'title', 'type', 'storyPoints', 'status'),
-      db('pm_tasks').where({ boardId: board.id }).whereIn('sourceType', C.IMPORTABLE_SOURCES).select('sourceType', 'sourceId'),
+      db('pm_tasks').where({ boardId: board.id }).select('sourceType', 'sourceId', 'userStoryId', 'requirementId'),
     ]);
     const done = new Set(imported.map((t) => `${t.sourceType}:${t.sourceId}`));
-    const mark = (type) => (r) => ({ ...r, imported: done.has(`${type}:${r.id}`) });
+    const count = (field) => imported.reduce((acc, t) => (t[field] ? acc.set(t[field], (acc.get(t[field]) ?? 0) + 1) : acc), new Map());
+    const counts = { user_story: count('userStoryId'), requirement: count('requirementId') };
+    const mark = (type) => (r) => ({
+      ...r,
+      imported: done.has(`${type}:${r.id}`),
+      ...(counts[type] && { taskCount: counts[type].get(r.id) ?? 0 }),
+    });
     return {
       project,
       userStories: userStories.map(mark('user_story')),
@@ -344,6 +393,7 @@ export const pmService = {
       user_story: async () =>
         (await where('user_stories')).map((s) => ({
           sourceId: s.id,
+          userStoryId: s.id,
           title: `${s.code} — ${s.title}`.slice(0, 200),
           description: [
             `${L.asA} ${s.asA}, ${L.iWant} ${s.iWant}${s.soThat ? `, ${L.soThat} ${s.soThat}` : ''}.`,
@@ -355,6 +405,7 @@ export const pmService = {
       requirement: async () =>
         (await where('requirements')).map((r) => ({
           sourceId: r.id,
+          requirementId: r.id,
           title: `${r.code} — ${r.title}`.slice(0, 200),
           description: r.description,
           priority: MOSCOW_PRIORITY[r.priority] ?? null,
