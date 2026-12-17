@@ -8,6 +8,7 @@ import { loadProject } from '#middlewares/loadProject.js';
 import { validate } from '#middlewares/validate.js';
 import { audit } from '#services/auditLog.js';
 import { crudRouter, jsonbFields } from '#shared/crudRouter.js';
+import { diagramsRouter } from '#modules/system-analysis/diagrams.routes.js';
 import * as s from './crispdm.schemas.js';
 import { crispdmService as svc } from './crispdm.service.js';
 
@@ -146,5 +147,8 @@ router.use(
       svc.assertDatasetInProject(trx, req.project.id, data.trainingDatasetId),
   }),
 );
+
+// ---------- Diagramas do projeto de dados (fluxo, modelo, pipeline...) com versões em imagem ----------
+router.use('/diagrams', diagramsRouter());
 
 export default router;

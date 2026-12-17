@@ -20,10 +20,12 @@ test('Free: análise (sistemas ou dados), Scrum e Kanban', () => {
   }
 });
 
-test('Standard: análise, BPM, Scrum, Kanban e Pontos de Função', () => {
+test('Standard: análise, BPM, Scrum, Kanban, Pontos de Função e Gestão de projetos', () => {
   assert.deepEqual(
     [...PLAN_SECTIONS.standard].sort(),
-    [SECTIONS.SYSTEM_ANALYSIS, SECTIONS.BPM, SECTIONS.SCRUM, SECTIONS.KANBAN, SECTIONS.FUNCTION_POINT].sort(),
+    [
+      SECTIONS.SYSTEM_ANALYSIS, SECTIONS.BPM, SECTIONS.SCRUM, SECTIONS.KANBAN, SECTIONS.FUNCTION_POINT, SECTIONS.PROJECT_MANAGEMENT,
+    ].sort(),
   );
   assert.ok(!canAccessSection(client(PLANS.STANDARD), SECTIONS.ONTOLOGIES));
 });
@@ -79,9 +81,13 @@ test('seções num projeto compartilhado: interseção dos planos; acesso Kanban
   assert.deepEqual(projectSections(PROJECT_ACCESS.PROJECT, free, master).sort(), [...PLAN_SECTIONS.free].sort());
   // dono Free compartilha com um Master: as seções do Master não valem no projeto do Free
   assert.deepEqual(projectSections(PROJECT_ACCESS.PROJECT, master, free).sort(), [...PLAN_SECTIONS.free].sort());
+  // (o Free não tem a Gestão de projetos, então as listas acima seguem iguais ao plano Free)
   assert.ok(!projectSections(PROJECT_ACCESS.PROJECT, standard, master).includes(SECTIONS.ONTOLOGIES));
   assert.deepEqual(projectSections(PROJECT_ACCESS.KANBAN, master, master), [SECTIONS.KANBAN]);
-  assert.deepEqual(projectSections(PROJECT_ACCESS.OWNER, master, master).length, Object.values(SECTIONS).length);
+  // a Gestão de projetos tem quadros próprios: não é uma seção dentro do projeto
+  assert.deepEqual(projectSections(PROJECT_ACCESS.OWNER, master, master).length, Object.values(SECTIONS).length - 1);
+  assert.ok(!projectSections(PROJECT_ACCESS.OWNER, master, master).includes(SECTIONS.PROJECT_MANAGEMENT));
+  assert.ok(!projectSections(PROJECT_ACCESS.PROJECT, standard, standard).includes(SECTIONS.PROJECT_MANAGEMENT));
 });
 
 test('convite: e-mail normalizado, acesso project (padrão) ou kanban', () => {

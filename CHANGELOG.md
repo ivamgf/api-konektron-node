@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.11.0 — 2026-12-17
+
+### Adicionado
+- **Versões de diagramas em PNG e JPG** (análise de sistemas e projetos de dados):
+  `GET|POST /projects/:id/{system-analysis|crisp-dm}/diagrams/:id/versions`, `PATCH|DELETE .../versions/:versionId`
+  e `GET .../versions/:versionId/file`. Até 50 versões de 10 MB por diagrama; a assinatura do arquivo é conferida
+  (arquivo falso ou extensão trocada é recusado) e largura/altura são gravadas. A listagem de diagramas traz
+  `versionCount` e `latestVersion`, que também entra nos relatórios.
+- Projetos de dados ganham diagramas (`/crisp-dm/diagrams`) e os tipos `data_flow`, `data_model`, `dimensional`,
+  `pipeline`, `architecture` e `lineage`.
+- **Gestão de projetos** (`/api/v1/pm`, seção `project-management`, planos pagos): quadros Kanban com backlog,
+  a fazer, fazendo, concluído e colunas próprias (com limite WIP); ligação a um projeto de análise ou de dados, cujas
+  tarefas do Kanban entram sozinhas no quadro; importação de histórias de usuário, requisitos e itens do Scrum;
+  prioridade, responsável, prazo e estimativa (Fibonacci, Fibonacci modificada, camiseta, potências de 2, horas);
+  anexos com limite por quadro (1 a 20 MB); compartilhamento como editor ou leitor; **Scrum Poker** com votos
+  ocultos, revelação, estatísticas, novas rodadas e gravação da estimativa na tarefa.
+- Contas Free não criam quadros, mas participam quando convidadas. Se o dono perde o plano, o quadro fica só leitura.
+- Migration `20261217000026_project_management`.
+
 ## 5.10.0 — 2026-12-04
 
 ### Alterado

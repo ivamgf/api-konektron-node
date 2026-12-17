@@ -1,5 +1,5 @@
 import {
-  FREE_INACTIVE_MONTHS, PLANS, projectLimitOf, ROLES, sectionsOf, SECTIONS,
+  FREE_INACTIVE_MONTHS, PLANS, projectLimitOf, ROLES, sectionsOf as planSections, SECTIONS, STANDALONE_SECTIONS,
 } from '#config/plans.js';
 import { db } from '#database/connection.js';
 import { PROJECT_ACCESS } from '#middlewares/loadProject.js';
@@ -15,6 +15,9 @@ export function purgeDate(lastUsedAt, months = FREE_INACTIVE_MONTHS) {
   d.setMonth(d.getMonth() + months);
   return d;
 }
+
+// Seções usadas dentro de um projeto (a Gestão de projetos tem quadros próprios, fora dos projetos)
+const sectionsOf = (user) => planSections(user).filter((s) => !STANDALONE_SECTIONS[s]);
 
 const ownerIsFree = (owner) => owner?.plan === PLANS.FREE && owner?.role !== ROLES.ADMIN;
 
