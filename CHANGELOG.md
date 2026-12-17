@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.12.0 — 2026-12-17
+
+### Adicionado
+- Gestão de projetos: a tarefa diz qual **história de usuário** e/ou **requisito** do projeto ligado ela desenvolve
+  (`userStoryId`, `requirementId` em `POST|PATCH /pm/boards/:boardId/tasks`). Várias tarefas podem desenvolver a
+  mesma história; o item precisa ser do projeto ligado ao quadro (senão, 422).
+- `GET /pm/boards/:boardId` traz `userStory` e `requirement` (código e título) em cada tarefa; `GET .../tasks` filtra
+  por `userStoryId` e `requirementId`; `GET .../sources` traz o texto da história/do requisito e `taskCount`.
+- A importação de histórias e requisitos grava o vínculo. Trocar ou tirar o projeto do quadro solta os vínculos do
+  projeto anterior.
+- Migration `20261217000027_pm_task_links` (as tarefas já importadas ganham o vínculo a partir da origem).
+
 ## 5.11.0 — 2026-12-17
 
 ### Adicionado

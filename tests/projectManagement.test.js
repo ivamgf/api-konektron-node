@@ -81,6 +81,20 @@ test('schemas: quadro, tarefa, convite, importação e sessão', () => {
   assert.equal(s.pokerCreateSchema.safeParse({ title: 'Estimar login' }).success, true);
 });
 
+test('tarefa: história de usuário e requisito que ela desenvolve', () => {
+  const id = '6f1c2a4e-1d2b-4c3d-8e9f-0a1b2c3d4e5f';
+  const col = '0f1c2a4e-1d2b-4c3d-8e9f-0a1b2c3d4e5f';
+  const ok = s.taskSchema.parse({ columnId: col, title: 'API do agendamento', userStoryId: id, requirementId: null });
+  assert.equal(ok.userStoryId, id);
+  assert.equal(ok.requirementId, null);
+  assert.equal(s.taskUpdateSchema.safeParse({ requirementId: id }).success, true);
+  assert.equal(s.taskUpdateSchema.safeParse({ userStoryId: 'US1' }).success, false);
+  assert.deepEqual(s.taskFilters.parse({ userStoryId: id }), { userStoryId: id });
+  const doc = buildOpenApi();
+  const docs = JSON.stringify(doc.components.schemas.PmTask);
+  assert.ok(docs.includes('userStoryId') && docs.includes('requirementId'), 'PmTask documenta os vínculos');
+});
+
 test('diagramas: tipos de dados e rótulo/notas da versão', () => {
   for (const type of ['data_flow', 'data_model', 'pipeline', 'use_case']) {
     assert.equal(diagramSchema.safeParse({ title: 'D', type }).success, true, type);

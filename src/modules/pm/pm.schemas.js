@@ -57,6 +57,8 @@ export const taskSchema = z.object({
   estimate: z.string().trim().max(10).nullable().optional().describe('Uma carta do baralho do quadro (sem ? e café)'),
   dueDate: z.iso.date().nullable().optional(),
   assigneeId: z.uuid().nullable().optional().describe('Dono ou participante do quadro'),
+  userStoryId: z.uuid().nullable().optional().describe('História de usuário do projeto ligado que a tarefa desenvolve'),
+  requirementId: z.uuid().nullable().optional().describe('Requisito do projeto ligado que a tarefa desenvolve'),
 });
 // coluna e ordem só mudam por /move
 export const taskUpdateSchema = taskSchema.omit({ columnId: true }).partial();
@@ -65,6 +67,8 @@ export const taskFilters = z.object({
   columnId: z.uuid().optional(),
   priority: z.enum(C.TASK_PRIORITIES).optional(),
   assigneeId: z.uuid().optional(),
+  userStoryId: z.uuid().optional(),
+  requirementId: z.uuid().optional(),
 });
 
 export const importSchema = z.object({
