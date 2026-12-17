@@ -24,6 +24,9 @@ import * as fp from '#modules/function-points/fp.schemas.js';
 import { WEIGHTS } from '#modules/function-points/fp.rules.js';
 import * as sc from '#modules/scrum/scrum.schemas.js';
 import * as dd from '#modules/data-diagnosis/dataDiagnosis.schemas.js';
+import * as pm from '#modules/pm/pm.schemas.js';
+import * as PMC from '#modules/pm/pm.constants.js';
+import * as dv from '#modules/system-analysis/diagrams.routes.js';
 
 // Especificação OpenAPI 3.1 gerada a partir dos schemas Zod usados na validação:
 // corpos, filtros, limites e enums nunca divergem do código. Ao criar uma rota nova,
@@ -97,7 +100,11 @@ const PATH_PARAMS = {
   datasetId: 'ID do dataset',
   modelId: 'ID do modelo',
   countId: 'ID da contagem de pontos de função',
-  memberId: 'ID do participante do projeto',
+  memberId: 'ID do participante (do projeto ou do quadro)',
+  versionId: 'ID da versão do diagrama',
+  boardId: 'ID do quadro de gestão de projetos',
+  attachmentId: 'ID do anexo da tarefa',
+  sessionId: 'ID da sessão de Scrum Poker',
 };
 
 // Parâmetros de rota que não são uuid
@@ -489,6 +496,39 @@ crud(`${SA}/diagrams`, {
     source: 'flowchart LR\n  Cliente --> A[Agendar atendimento]\n  Cliente --> B[Cancelar agendamento]',
   },
 });
+// Versões em imagem (PNG/JPG) de um diagrama (Análise de Sistemas e projetos de dados)
+function diagramVersionOps(base, tag) {
+  const item = `${base}/{id}/versions`;
+  const mb = dv.MAX_VERSION_BYTES / 1024 / 1024;
+  add('get', item, {
+    tag, summary: 'Listar as versões do diagrama', errors: sectionErrors, response: arrayOf(ref('DiagramVersion')),
+    description: 'Da mais nova para a mais antiga, sem o conteúdo das imagens.',
+  });
+  add('post', item, {
+    tag,
+    summary: 'Anexar uma versão (PNG ou JPG)',
+    description:
+      `Corpo = a imagem bruta (\`Content-Type: application/octet-stream\`), até ${mb} MB; o nome vai no cabeçalho ` +
+      `\`X-File-Name\` (\`.png\`, \`.jpg\` ou \`.jpeg\`). O conteúdo é conferido (assinatura PNG/JPEG) e as ` +
+      `dimensões são lidas. Sem \`label\`, a versão recebe \`v<n>\`. Até ${dv.MAX_VERSIONS} versões por diagrama.`,
+    query: dv.versionQuery,
+    upload: 'Imagem PNG ou JPEG',
+    status: 201,
+    errors: [...sectionErrors, 409, 413, 415],
+    response: ref('DiagramVersion'),
+  });
+  add('patch', `${item}/{versionId}`, {
+    tag, summary: 'Editar rótulo e notas da versão', body: dv.versionUpdateSchema, errors: [...sectionErrors, 400],
+    response: ref('DiagramVersion'), example: { label: '2.0', notes: 'Inclui o caso de uso Cancelar' },
+  });
+  add('delete', `${item}/{versionId}`, { tag, summary: 'Excluir a versão', status: 204, errors: sectionErrors });
+  add('get', `${item}/{versionId}/file`, {
+    tag, summary: 'Imagem da versão', binary: true, errors: sectionErrors,
+    description: 'Devolve a imagem com `Content-Disposition: inline` (pode ser exibida no navegador).',
+  });
+}
+diagramVersionOps(`${SA}/diagrams`, T_SA);
+
 const templateCounts = object({ created: { type: 'integer' }, skipped: { type: 'integer' } }, ['created', 'skipped']);
 const templateSummarySchema = object({
   key: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' },
@@ -585,6 +625,13 @@ crud(`${DM}/models/{modelId}/metrics`, {
   schema: dm.modelMetricSchema, errors: sectionErrors,
   example: { metric: 'recall', value: 0.81, split: 'test' },
 });
+
+crud(`${DM}/diagrams`, {
+  tag: T_DM, name: 'Diagram', label: 'diagrama', plural: 'diagramas do projeto de dados',
+  schema: sa.diagramSchema, filters: sa.diagramFilters, errors: sectionErrors,
+  example: { title: 'Pipeline de ingestão', type: 'pipeline', description: 'Fontes → staging → data mart' },
+});
+diagramVersionOps(`${DM}/diagrams`, T_DM);
 
 // ---------- Ontologias ----------
 const T_ON = 'Ontologias';
@@ -872,6 +919,91 @@ add('post', `${KB}/cards/{id}/move`, {
   example: { columnId: '0b0f6d0e-3c1a-4f6e-9d55-1f2a3b4c5d6e', position: 0 },
 });
 
+// ---------- Gestão de projetos ----------
+const T_PM = 'Gestão de projetos';
+const PM = '/pm/boards';
+const PB = `${PM}/{boardId}`;
+const pmErrors = [403];
+add('get', PM, {
+  tag: T_PM, summary: 'Meus quadros e os compartilhados comigo', query: pm.listQuery,
+  description: 'Cada quadro traz `access` (`owner`, `editor`, `viewer`), `canEdit`, `canManage` e o projeto ligado. ' +
+    '`canCreate` diz se o plano permite criar quadros (Standard e Master). Contas Free só participam de quadros compartilhados.',
+  response: object({ ...paginated(ref('PmBoard')).properties, canCreate: { type: 'boolean' } }),
+});
+add('post', PM, {
+  tag: T_PM, summary: 'Criar quadro', status: 201, errors: pmErrors, body: pm.createBoardSchema, response: ref('PmBoard'),
+  description: 'Exige o plano Standard ou Master. Cria as colunas Backlog, A fazer, Fazendo e Concluído (no idioma de `locale`). ' +
+    'Com `projectId`, os cartões do Kanban do projeto entram no quadro (`imported`).',
+  example: { name: 'Sprint 12 — Agenda', projectId: '0b0f6d0e-3c1a-4f6e-9d55-1f2a3b4c5d6e', estimationMethod: 'fibonacci', attachmentMaxMb: 10, locale: 'pt-BR' },
+});
+add('get', PB, {
+  tag: T_PM, summary: 'Quadro completo', response: ref('PmBoardView'),
+  description: 'Colunas com as tarefas em ordem, baralho de estimativa, pessoas e permissões. Antes, traz os cartões novos do ' +
+    'Kanban do projeto ligado (`imported`).',
+});
+add('patch', PB, { tag: T_PM, summary: 'Alterar quadro (dono)', body: pm.updateBoardSchema, errors: [...pmErrors, 400], response: ref('PmBoard') });
+add('delete', PB, { tag: T_PM, summary: 'Excluir quadro (dono)', status: 204, errors: pmErrors });
+add('get', `${PB}/members`, { tag: T_PM, summary: 'Pessoas do quadro', response: ref('PmPeople') });
+add('post', `${PB}/members`, {
+  tag: T_PM, summary: 'Convidar pelo e-mail (dono)', status: 201, errors: [...pmErrors, 409], body: pm.addMemberSchema,
+  response: ref('PmMember'), example: { email: 'colega@exemplo.com', role: 'editor' },
+  description: '`editor` mexe nas tarefas; `viewer` só vê e vota no Scrum Poker. O plano do convidado não importa (Free entra).',
+});
+add('patch', `${PB}/members/{memberId}`, { tag: T_PM, summary: 'Mudar o papel (dono)', errors: pmErrors, body: pm.updateMemberSchema, response: ref('PmMember') });
+add('delete', `${PB}/members/{memberId}`, { tag: T_PM, summary: 'Remover participante (ou sair do quadro)', status: 204, errors: pmErrors });
+add('get', `${PB}/sources`, {
+  tag: T_PM, summary: 'Histórias, requisitos e itens do backlog do projeto ligado', response: ref('PmSources'),
+  description: 'Cada registro traz `imported` (já virou tarefa neste quadro).',
+});
+add('post', `${PB}/import`, {
+  tag: T_PM, summary: 'Criar tarefas a partir do projeto ligado', errors: [...pmErrors, 409], body: pm.importSchema,
+  response: object({ created: { type: 'integer' }, skipped: { type: 'integer' } }),
+  description: 'Sem duplicar. A estimativa vem dos story points quando a carta existe no baralho; a prioridade, do MoSCoW.',
+  example: { sourceType: 'user_story', ids: ['0b0f6d0e-3c1a-4f6e-9d55-1f2a3b4c5d6e'], locale: 'pt-BR' },
+});
+crud(`${PB}/columns`, {
+  tag: T_PM, name: 'PmColumn', label: 'coluna', plural: 'colunas', schema: pm.columnSchema, errors: pmErrors,
+  example: { name: 'Revisão', kind: 'custom', wipLimit: 3 },
+});
+add('post', `${PB}/columns/{id}/move`, { tag: T_PM, summary: 'Mover coluna', errors: pmErrors, body: pm.moveSchema, response: ref('PmBoardView') });
+crud(`${PB}/tasks`, {
+  tag: T_PM, name: 'PmTask', label: 'tarefa', plural: 'tarefas', schema: pm.taskSchema, updateSchema: pm.taskUpdateSchema,
+  filters: pm.taskFilters, errors: pmErrors,
+  example: { columnId: '0b0f6d0e-3c1a-4f6e-9d55-1f2a3b4c5d6e', title: 'Tela de agendamento', priority: 'high', estimate: '8' },
+});
+add('post', `${PB}/tasks/{id}/move`, { tag: T_PM, summary: 'Mover tarefa', errors: pmErrors, body: pm.moveTaskSchema, response: ref('PmBoardView') });
+add('get', `${PB}/tasks/{id}/attachments`, { tag: T_PM, summary: 'Anexos da tarefa', response: arrayOf(ref('PmAttachment')) });
+add('post', `${PB}/tasks/{id}/attachments`, {
+  tag: T_PM, summary: 'Anexar arquivo', status: 201, upload: 'Conteúdo do arquivo', errors: [...pmErrors, 409, 413, 415],
+  response: ref('PmAttachment'),
+  description: `Corpo = o arquivo bruto; nome no cabeçalho \`X-File-Name\`. Limite por arquivo: \`attachmentMaxMb\` do quadro ` +
+    `(até ${PMC.ATTACHMENT_MAX_MB} MB). Até ${PMC.MAX_ATTACHMENTS_PER_TASK} anexos por tarefa. Extensões: ` +
+    `${PMC.ATTACHMENT_EXTENSIONS.map((e) => `\`.${e}\``).join(', ')}.`,
+});
+add('get', `${PB}/tasks/{id}/attachments/{attachmentId}`, { tag: T_PM, summary: 'Baixar anexo', binary: true });
+add('delete', `${PB}/tasks/{id}/attachments/{attachmentId}`, { tag: T_PM, summary: 'Excluir anexo', status: 204, errors: pmErrors });
+add('get', `${PB}/poker`, { tag: T_PM, summary: 'Sessões de Scrum Poker', response: arrayOf(ref('PmPokerSession')) });
+add('post', `${PB}/poker`, {
+  tag: T_PM, summary: 'Abrir sessão de Scrum Poker', status: 201, errors: pmErrors, body: pm.pokerCreateSchema,
+  response: ref('PmPokerTable'), example: { taskId: '0b0f6d0e-3c1a-4f6e-9d55-1f2a3b4c5d6e' },
+});
+add('get', `${PB}/poker/{sessionId}`, {
+  tag: T_PM, summary: 'Mesa da sessão', response: ref('PmPokerTable'),
+  description: 'Antes de revelar, cada participante vê só o próprio voto (dos outros, só `voted`).',
+});
+add('post', `${PB}/poker/{sessionId}/vote`, {
+  tag: T_PM, summary: 'Votar (qualquer participante)', errors: [...pmErrors, 409], body: pm.voteSchema, response: ref('PmPokerTable'),
+  example: { value: '8' },
+});
+add('delete', `${PB}/poker/{sessionId}/vote`, { tag: T_PM, summary: 'Retirar o voto', errors: [...pmErrors, 409], response: ref('PmPokerTable') });
+add('post', `${PB}/poker/{sessionId}/reveal`, { tag: T_PM, summary: 'Revelar os votos', errors: [...pmErrors, 409], response: ref('PmPokerTable') });
+add('post', `${PB}/poker/{sessionId}/round`, { tag: T_PM, summary: 'Nova rodada', errors: pmErrors, response: ref('PmPokerTable') });
+add('post', `${PB}/poker/{sessionId}/accept`, {
+  tag: T_PM, summary: 'Aceitar a estimativa', errors: [...pmErrors, 409], body: pm.acceptSchema, response: ref('PmPokerTable'),
+  description: 'Encerra a sessão; com tarefa, grava a estimativa nela.', example: { value: '8' },
+});
+add('delete', `${PB}/poker/{sessionId}`, { tag: T_PM, summary: 'Excluir sessão', status: 204, errors: pmErrors });
+
 // ---------- Schemas de resposta ----------
 const tokens = { accessToken: { type: 'string' }, refreshToken: { type: 'string' } };
 const fileMeta = {
@@ -1047,7 +1179,11 @@ const schemas = {
   }),
   Requirement: entity(sa.requirementSchema, { projectId: uuid }),
   UserStory: entity(sa.userStorySchema, { projectId: uuid }),
-  Diagram: entity(sa.diagramSchema, { projectId: uuid }),
+  Diagram: entity(sa.diagramSchema, {
+    projectId: uuid,
+    versionCount: { type: 'integer', description: 'Versões em imagem (na listagem)' },
+    latestVersion: nullable(object({ id: uuid, label: { type: 'string' }, width: nullable({ type: 'integer' }), height: nullable({ type: 'integer' }), createdAt: dateTime })),
+  }),
   CrispDmOverview: object({
     project: object({ id: uuid, name: { type: 'string' }, version: { type: 'string' } }),
     progress: { type: 'integer', description: '% de fases concluídas' },
@@ -1148,6 +1284,64 @@ const schemas = {
     scrumTaskId: nullable(uuid), taskStatus: nullable({ type: 'string' }), sprintId: nullable(uuid),
     sprintNumber: nullable({ type: 'integer' }), itemCode: nullable({ type: 'string' }),
   }),
+  DiagramVersion: object({
+    id: uuid, diagramId: uuid, label: { type: 'string' }, notes: nullable({ type: 'string' }),
+    fileName: { type: 'string' }, fileMime: { type: 'string', enum: ['image/png', 'image/jpeg'] }, fileSize: { type: 'integer' },
+    fileSha256: { type: 'string' }, width: nullable({ type: 'integer' }), height: nullable({ type: 'integer' }),
+    uploadedBy: nullable(uuid), createdAt: dateTime, updatedAt: dateTime,
+  }),
+  PmBoard: entity(pm.updateBoardSchema, {
+    ownerId: uuid, deletedAt: nullable(dateTime), imported: { type: 'integer' },
+    access: { type: 'string', enum: ['owner', 'admin', 'editor', 'viewer'] },
+    canEdit: { type: 'boolean' }, canManage: { type: 'boolean' },
+    readOnlyReason: nullable({ type: 'string', enum: ['viewer', 'owner-plan'] }),
+  }),
+  PmColumn: entity(pm.columnSchema, { boardId: uuid, position: { type: 'integer' } }),
+  PmTask: entity(pm.taskUpdateSchema, {
+    boardId: uuid, columnId: uuid, number: { type: 'integer' }, position: { type: 'integer' },
+    sourceType: nullable({ type: 'string', enum: PMC.SOURCE_TYPES }), sourceId: nullable(uuid), createdBy: nullable(uuid),
+  }),
+  PmPerson: object({ userId: uuid, email: { type: 'string' }, plan: { type: 'string' }, fullName: nullable({ type: 'string' }) }),
+  PmMember: object({ id: uuid, role: { type: 'string', enum: PMC.MEMBER_ROLES }, userId: uuid, email: { type: 'string' }, plan: { type: 'string' }, fullName: nullable({ type: 'string' }), createdAt: dateTime }),
+  PmPeople: object({ owner: ref('PmPerson'), members: arrayOf(ref('PmMember')) }),
+  PmBoardView: object({
+    board: ref('PmBoard'),
+    access: { type: 'string' }, canEdit: { type: 'boolean' }, canManage: { type: 'boolean' }, canVote: { type: 'boolean' },
+    readOnlyReason: nullable({ type: 'string' }),
+    project: nullable(object({ id: uuid, name: { type: 'string' }, type: { type: 'string' } })),
+    deck: object({ method: { type: 'string', enum: PMC.ESTIMATION_METHODS }, cards: arrayOf({ type: 'string' }), estimateCards: arrayOf({ type: 'string' }), points: { type: ['object', 'null'] } }),
+    people: ref('PmPeople'),
+    imported: { type: 'integer' },
+    columns: arrayOf({ allOf: [ref('PmColumn'), object({ tasks: arrayOf({ allOf: [ref('PmTask'), object({ attachmentCount: { type: 'integer' } })] }) })] }),
+  }),
+  PmSources: object({
+    project: nullable(object({ id: uuid, name: { type: 'string' }, type: { type: 'string' } })),
+    userStories: arrayOf({ type: 'object' }), requirements: arrayOf({ type: 'object' }), scrumItems: arrayOf({ type: 'object' }),
+  }),
+  PmAttachment: object({
+    id: uuid, taskId: uuid, boardId: uuid, fileName: { type: 'string' }, fileMime: { type: 'string' }, fileSize: { type: 'integer' },
+    fileSha256: { type: 'string' }, uploadedBy: nullable(uuid), uploadedByEmail: nullable({ type: 'string' }), createdAt: dateTime,
+  }),
+  PmPokerSession: object({
+    id: uuid, boardId: uuid, taskId: nullable(uuid), title: { type: 'string' }, deck: { type: 'string', enum: PMC.ESTIMATION_METHODS },
+    status: { type: 'string', enum: PMC.POKER_STATUS }, round: { type: 'integer' }, result: nullable({ type: 'string' }),
+    taskNumber: nullable({ type: 'integer' }), taskTitle: nullable({ type: 'string' }), taskEstimate: nullable({ type: 'string' }),
+    voteCount: { type: 'integer' }, createdAt: dateTime, updatedAt: dateTime,
+  }),
+  PmPokerTable: object({
+    session: ref('PmPokerSession'),
+    deck: object({ method: { type: 'string' }, cards: arrayOf({ type: 'string' }), estimateCards: arrayOf({ type: 'string' }) }),
+    participants: arrayOf(object({
+      userId: uuid, email: { type: 'string' }, fullName: nullable({ type: 'string' }), role: { type: 'string' },
+      voted: { type: 'boolean' }, value: nullable({ type: 'string' }),
+    })),
+    myVote: nullable({ type: 'string' }),
+    stats: nullable(object({
+      votes: { type: 'integer' }, tally: counts, mostVoted: arrayOf({ type: 'string' }), average: nullable({ type: 'number' }),
+      min: nullable({ type: 'number' }), max: nullable({ type: 'number' }), consensus: { type: 'boolean' }, suggestion: nullable({ type: 'string' }),
+    })),
+    canFacilitate: { type: 'boolean' }, canVote: { type: 'boolean' },
+  }),
   KanbanBoard: object({
     columns: arrayOf({ allOf: [ref('KanbanColumn'), object({ cards: arrayOf(ref('KanbanCard')) })] }),
   }),
@@ -1173,7 +1367,7 @@ API do KonekTron: engenharia de software e análise de dados.
 ## Planos
 ${Object.entries(PLAN_SECTIONS).map(([plan, list]) => `- \`${plan}\`: ${list.map((x) => `\`${x}\``).join(', ')}`).join('\n')}
 
-Todos com a integração com IA. Todo cadastro novo começa \`free\` (até ${FREE_PROJECT_LIMIT} projetos; projetos sem uso por ${FREE_INACTIVE_MONTHS} meses são excluídos). Standard e Master são assinaturas mensais pelo Asaas (\`/billing/*\`). Seção fora do plano responde **403**. Projetos podem ser compartilhados pelo dono (projeto inteiro ou só o Kanban).
+Todos com a integração com IA. Todo cadastro novo começa \`free\` (até ${FREE_PROJECT_LIMIT} projetos; projetos sem uso por ${FREE_INACTIVE_MONTHS} meses são excluídos). Standard e Master são assinaturas mensais pelo Asaas (\`/billing/*\`). Seção fora do plano responde **403**. Projetos podem ser compartilhados pelo dono (projeto inteiro ou só o Kanban). Quadros de gestão de projetos (\`/pm/boards\`) são criados no Standard e no Master e podem ser compartilhados com qualquer conta, inclusive Free.
 
 As rotas \`/admin/*\` são exclusivas de quem tem papel \`admin\` **e** plano \`master\`.
 `.trim();
@@ -1202,6 +1396,7 @@ export function buildOpenApi() {
       { name: T_SC, description: 'Scrum: dados gerais, papéis, Product/Sprint Backlog, sprints, tasks e eventos. Qualquer tipo de projeto.' },
       { name: T_CT, description: 'Formulário de contato (público) e caixa de mensagens do admin.' },
       { name: T_KB, description: 'Quadro de tarefas com colunas e cartões. Qualquer tipo de projeto.' },
+      { name: T_PM, description: 'Quadros Kanban de gestão (planos Standard e Master), ligados a um projeto de análise ou de dados: tarefas com estimativa (Fibonacci, camisetas...), prioridade e anexos, compartilhamento e Scrum Poker.' },
       { name: T_DD, description: 'Inventário preliminar das bases e sistemas, relatório de diagnóstico das fontes e fluxos de dados (com avaliação de maturidade) e plano de trabalho para implantação de sistema. Qualquer tipo de projeto.' },
     ],
     paths,

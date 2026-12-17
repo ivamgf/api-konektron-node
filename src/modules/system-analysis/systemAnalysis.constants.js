@@ -8,6 +8,9 @@ export const STORY_POINTS = [0, 1, 2, 3, 5, 8, 13, 21, 40, 100]; // escala Fibon
 
 export const DIAGRAM_TYPES = [
   'use_case', 'class', 'sequence', 'activity', 'state', 'component',
-  'deployment', 'er', 'bpmn', 'flowchart', 'other',
+  'deployment', 'er', 'bpmn', 'flowchart',
+  // projetos de dados
+  'data_flow', 'data_model', 'dimensional', 'pipeline', 'architecture', 'lineage',
+  'other',
 ];
 export const DIAGRAM_NOTATIONS = ['mermaid', 'plantuml', 'drawio', 'bpmn_xml', 'image', 'other'];

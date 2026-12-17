@@ -1,3 +1,4 @@
+import { diagramVersionsService } from './diagrams.routes.js';
 import { db } from '#database/connection.js';
 import { AppError } from '#utils/AppError.js';
 import { TEMPLATES, templateSummary } from './templates/index.js';
@@ -59,11 +60,12 @@ export const systemAnalysisService = {
   // Documento completo (base para relatório/PDF no front — RF6)
   async report(project) {
     const projectId = project.id;
-    const [analysis, requirements, userStories, diagrams] = await Promise.all([
+    const [analysis, requirements, userStories, diagrams, latest] = await Promise.all([
       this.getAnalysis(projectId),
       db('requirements').where({ projectId }).orderBy([{ column: 'type' }, { column: 'code' }]),
       db('user_stories').where({ projectId }).orderBy('code'),
       db('diagrams').where({ projectId }).orderBy([{ column: 'type' }, { column: 'title' }]),
+      diagramVersionsService.latestByDiagram(projectId),
     ]);
 
     // Rastreabilidade: cada requisito com as histórias que o refinam
@@ -78,7 +80,8 @@ export const systemAnalysisService = {
         userStories: (storiesByRequirement[r.id] ?? []).map((s) => s.code),
       })),
       userStories,
-      diagrams,
+      // com a última versão em imagem (o app a exibe no relatório)
+      diagrams: diagrams.map((d) => ({ ...d, latestVersion: latest[d.id] ?? null })),
     };
   },
 

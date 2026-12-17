@@ -35,6 +35,19 @@ const MIME = {
   jpeg: 'image/jpeg',
   webp: 'image/webp',
   pdf: 'application/pdf',
+  gif: 'image/gif',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  zip: 'application/zip',
 };
 
 export const extensionOf = (name) => /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
@@ -51,10 +64,25 @@ export function readFileName(req) {
   return name.trim().slice(0, 255);
 }
 
-const disposition = (name) => {
+export const disposition = (name, type = 'attachment') => {
   const ascii = name.replace(/[^\x20-\x7e]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 };
+
+export const mimeOf = (ext) => MIME[ext] ?? 'application/octet-stream';
+export const sha256 = (buffer) => createHash('sha256').update(buffer).digest('hex');
+
+// Envia um arquivo guardado no banco (download; imagens seguras podem ser exibidas com inline)
+export function sendStored(res, { name, mime, data, inline = false }) {
+  res.set({
+    'Content-Type': mime ?? 'application/octet-stream',
+    'Content-Disposition': disposition(name, inline ? 'inline' : 'attachment'),
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store',
+  });
+  res.send(data);
+}
 
 /**
  * Rotas PUT/GET/DELETE /:id/file para um recurso do crudRouter (monte antes do CRUD).

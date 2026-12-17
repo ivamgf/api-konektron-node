@@ -12,6 +12,7 @@ import logRoutes from '#modules/logs/logs.routes.js';
 import projectRoutes from '#modules/projects/projects.routes.js';
 import engineeringRoutes from '#modules/engineering/engineering.routes.js';
 import billingRoutes from '#modules/billing/billing.routes.js';
+import pmRoutes from '#modules/pm/pm.routes.js';
 import { contactAdminRouter, contactRouter } from '#modules/contact/contact.routes.js';
 
 const router = Router();
@@ -49,6 +50,7 @@ router.use('/contact', contactRouter);
 router.use('/projects', projectRoutes);
 router.use('/engineering', engineeringRoutes);
 router.use('/billing', billingRoutes);
+router.use('/pm', pmRoutes);
 if (docsEnabled) router.use('/docs', docsRoutes);
 
 export default router;

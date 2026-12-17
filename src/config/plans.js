@@ -16,13 +16,18 @@ export const SECTIONS = Object.freeze({
   SCRUM: 'scrum',
   KANBAN: 'kanban',
   DATA_DIAGNOSIS: 'data-diagnosis',
+  // Gestão de projetos: quadros Kanban próprios (fora de um projeto), estimativas e Scrum Poker
+  PROJECT_MANAGEMENT: 'project-management',
 });
 
 // Seções já implementadas na API (as demais respondem 501)
 export const IMPLEMENTED_SECTIONS = Object.freeze([
   SECTIONS.SYSTEM_ANALYSIS, SECTIONS.ONTOLOGIES, SECTIONS.BPM, SECTIONS.FUNCTION_POINT, SECTIONS.COMMONKADS,
-  SECTIONS.CRISP_DM, SECTIONS.SCRUM, SECTIONS.KANBAN, SECTIONS.DATA_DIAGNOSIS,
+  SECTIONS.CRISP_DM, SECTIONS.SCRUM, SECTIONS.KANBAN, SECTIONS.DATA_DIAGNOSIS, SECTIONS.PROJECT_MANAGEMENT,
 ]);
+
+// Seções que não ficam dentro de um projeto (têm rota própria na API)
+export const STANDALONE_SECTIONS = Object.freeze({ [SECTIONS.PROJECT_MANAGEMENT]: '/api/v1/pm/boards' });
 
 // Tipo de projeto exigido por seção; as ausentes (Ontologias, BPM, CommonKADS, Scrum, Kanban) servem a qualquer tipo
 export const SECTION_PROJECT_TYPE = Object.freeze({
@@ -31,10 +36,13 @@ export const SECTION_PROJECT_TYPE = Object.freeze({
   [SECTIONS.CRISP_DM]: 'data_analysis',
 });
 
-// CRISP-DM (análise de projetos de dados) é exclusivo do Master
+// CRISP-DM (análise de projetos de dados) é exclusivo do Master. A Gestão de projetos está nos planos pagos:
+// no Free, só como participante de um quadro compartilhado pelo dono (não cria quadros).
 export const PLAN_SECTIONS = Object.freeze({
   [PLANS.FREE]: Object.freeze([SECTIONS.SYSTEM_ANALYSIS, SECTIONS.SCRUM, SECTIONS.KANBAN]),
-  [PLANS.STANDARD]: Object.freeze([SECTIONS.SYSTEM_ANALYSIS, SECTIONS.BPM, SECTIONS.SCRUM, SECTIONS.KANBAN, SECTIONS.FUNCTION_POINT]),
+  [PLANS.STANDARD]: Object.freeze([
+    SECTIONS.SYSTEM_ANALYSIS, SECTIONS.BPM, SECTIONS.SCRUM, SECTIONS.KANBAN, SECTIONS.FUNCTION_POINT, SECTIONS.PROJECT_MANAGEMENT,
+  ]),
   [PLANS.MASTER]: Object.freeze(Object.values(SECTIONS)),
 });
 

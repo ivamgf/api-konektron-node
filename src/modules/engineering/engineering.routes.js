@@ -7,6 +7,7 @@ import {
   plansWithSection,
   SECTION_PROJECT_TYPE,
   SECTIONS,
+  STANDALONE_SECTIONS,
 } from '#config/plans.js';
 
 // RF6 - catálogo de seções. O front usa /sections para montar o menu.
@@ -24,7 +25,8 @@ router.get('/sections', async (req, res) => {
         plans: plansWithSection(key),
         implemented,
         projectType: SECTION_PROJECT_TYPE[key] ?? null,
-        route: implemented ? `/api/v1/projects/:projectId/${key}` : null,
+        standalone: Boolean(STANDALONE_SECTIONS[key]),
+        route: implemented ? (STANDALONE_SECTIONS[key] ?? `/api/v1/projects/:projectId/${key}`) : null,
       };
     }),
   );

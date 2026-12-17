@@ -1,3 +1,4 @@
+import { diagramVersionsService } from '#modules/system-analysis/diagrams.routes.js';
 import { db } from '#database/connection.js';
 import { AppError } from '#utils/AppError.js';
 import { PHASES, PHASE_KEYS } from './crispdm.constants.js';
@@ -83,12 +84,14 @@ export const crispdmService = {
   // Documento completo do projeto (base para relatório/PDF no front — RF6)
   async report(project) {
     const projectId = project.id;
-    const [phases, objectives, datasets, steps, models] = await Promise.all([
+    const [phases, objectives, datasets, steps, models, diagrams, latest] = await Promise.all([
       this.listPhases(projectId),
       db('crispdm_objectives').where({ projectId }).orderBy([{ column: 'type' }, { column: 'priority' }]),
       db('crispdm_datasets').where({ projectId }).orderBy('name'),
       db('crispdm_preparation_steps').where({ projectId }).orderBy('stepOrder'),
       db('crispdm_models').where({ projectId }).orderBy('createdAt'),
+      db('diagrams').where({ projectId }).orderBy([{ column: 'type' }, { column: 'title' }]),
+      diagramVersionsService.latestByDiagram(projectId),
     ]);
 
     const [fields, metrics] = await Promise.all([
@@ -110,6 +113,7 @@ export const crispdmService = {
       datasets: datasets.map((d) => ({ ...d, fields: fieldsByDataset[d.id] ?? [] })),
       preparationSteps: steps,
       models: models.map((m) => ({ ...m, metrics: metricsByModel[m.id] ?? [] })),
+      diagrams: diagrams.map((d) => ({ ...d, latestVersion: latest[d.id] ?? null })),
     };
   },
 

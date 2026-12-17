@@ -5,6 +5,7 @@ import { loadProject } from '#middlewares/loadProject.js';
 import { validate } from '#middlewares/validate.js';
 import { audit } from '#services/auditLog.js';
 import { crudRouter } from '#shared/crudRouter.js';
+import { diagramsRouter } from './diagrams.routes.js';
 import * as s from './systemAnalysis.schemas.js';
 import { systemAnalysisService as svc } from './systemAnalysis.service.js';
 
@@ -66,16 +67,7 @@ router.use(
   }),
 );
 
-router.use(
-  '/diagrams',
-  crudRouter({
-    table: 'diagrams',
-    label: 'Diagrama',
-    scope: byProject,
-    createSchema: s.diagramSchema,
-    filters: s.diagramFilters,
-    orderBy: [{ column: 'type' }, { column: 'title' }],
-  }),
-);
+// Diagramas com as versões em imagem (PNG/JPG)
+router.use('/diagrams', diagramsRouter());
 
 export default router;
