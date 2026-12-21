@@ -2,6 +2,8 @@ import { diagramVersionsService } from './diagrams.routes.js';
 import { db } from '#database/connection.js';
 import { AppError } from '#utils/AppError.js';
 import { TEMPLATES, templateSummary } from './templates/index.js';
+import { USER_TEMPLATE_FORMAT } from './templates/userTemplateExample.js';
+import { USER_TEMPLATE_LIMITS, userTemplateSchema } from './systemAnalysis.schemas.js';
 
 const ANALYSIS_FIELDS = ['goal', 'scope', 'technicalDescription', 'notes'];
 const EMPTY_ANALYSIS = Object.fromEntries(ANALYSIS_FIELDS.map((f) => [f, null]));
@@ -11,6 +13,24 @@ const countBy = async (table, projectId, column) => {
   return Object.fromEntries(rows.map((r) => [r[column], r.n]));
 };
 const sum = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
+
+const contentOf = (tpl) => ({
+  analysis: tpl.analysis ?? {},
+  requirements: tpl.requirements ?? [],
+  userStories: tpl.userStories ?? [],
+  diagrams: tpl.diagrams ?? [],
+});
+
+// Modelo próprio no mesmo formato dos modelos do sistema (a chave é o id)
+const fromRow = (row) => ({
+  key: row.id,
+  name: row.name,
+  description: row.description ?? '',
+  custom: true,
+  createdAt: row.createdAt,
+  ...contentOf(row.content),
+});
+const userTemplateSummary = (tpl) => ({ ...templateSummary(tpl), custom: true, createdAt: tpl.createdAt });
 
 export const systemAnalysisService = {
   // Chamado na criação de um projeto software
@@ -85,18 +105,79 @@ export const systemAnalysisService = {
     };
   },
 
-  listTemplates() {
-    return Object.values(TEMPLATES).map(templateSummary);
+  // Modelos do sistema e, depois, os modelos próprios do usuário (mais recentes primeiro)
+  async listTemplates(userId) {
+    const own = await db('project_templates').where({ ownerId: userId }).orderBy('createdAt', 'desc');
+    return [
+      ...Object.values(TEMPLATES).map((t) => ({ ...templateSummary(t), custom: false })),
+      ...own.map((row) => userTemplateSummary(fromRow(row))),
+    ];
+  },
+
+  async findUserTemplate(userId, id) {
+    const row = await db('project_templates').where({ id, ownerId: userId }).first();
+    if (!row) throw AppError.notFound('Modelo');
+    return fromRow(row);
+  },
+
+  // Arquivo JSON do modelo próprio, no formato aceito por createUserTemplate (para editar e enviar de novo)
+  async exportUserTemplate(userId, id) {
+    const tpl = await this.findUserTemplate(userId, id);
+    return { format: USER_TEMPLATE_FORMAT, name: tpl.name, description: tpl.description, ...contentOf(tpl) };
+  },
+
+  async createUserTemplate(userId, data) {
+    const [{ n }] = await db('project_templates').where({ ownerId: userId }).count({ n: '*' });
+    if (n >= USER_TEMPLATE_LIMITS.perUser) {
+      throw new AppError(`Limite de ${USER_TEMPLATE_LIMITS.perUser} modelos próprios atingido; exclua algum para adicionar outro`, 409);
+    }
+    const [row] = await db('project_templates')
+      .insert({ ownerId: userId, name: data.name, description: data.description ?? null, content: JSON.stringify(contentOf(data)) })
+      .returning('*');
+    return userTemplateSummary(fromRow(row));
+  },
+
+  // Salva o conteúdo atual do projeto como modelo próprio (os status voltam ao início)
+  async createUserTemplateFromProject(userId, project, { name, description }) {
+    const projectId = project.id;
+    const [analysis, requirements, userStories, diagrams] = await Promise.all([
+      this.getAnalysis(projectId),
+      db('requirements').where({ projectId }).orderBy([{ column: 'type' }, { column: 'code' }]),
+      db('user_stories').where({ projectId }).orderBy('code'),
+      db('diagrams').where({ projectId }).orderBy([{ column: 'type' }, { column: 'title' }]),
+    ]);
+    const codeById = new Map(requirements.map((r) => [r.id, r.code]));
+    const pick = (row, keys) => Object.fromEntries(keys.filter((k) => row[k] != null).map((k) => [k, row[k]]));
+    const result = userTemplateSchema.safeParse({
+      name,
+      description,
+      analysis: pick(analysis, ANALYSIS_FIELDS),
+      requirements: requirements.map((r) => pick(r, ['code', 'title', 'description', 'type', 'subType', 'priority', 'technicalDescription'])),
+      userStories: userStories.map((st) => ({
+        ...pick(st, ['code', 'title', 'asA', 'iWant', 'soThat', 'acceptanceCriteria', 'storyPoints', 'priority']),
+        requirementCode: codeById.get(st.requirementId) ?? null,
+      })),
+      diagrams: diagrams.map((d) => pick(d, ['title', 'type', 'description', 'url', 'notation', 'source'])),
+    });
+    if (!result.success) {
+      throw new AppError('O projeto não pode virar modelo', 422, Object.fromEntries(result.error.issues.map((i) => [i.path.join('.') || 'project', [i.message]])));
+    }
+    return this.createUserTemplate(userId, result.data);
+  },
+
+  async deleteUserTemplate(userId, id) {
+    const n = await db('project_templates').where({ id, ownerId: userId }).del();
+    if (!n) throw AppError.notFound('Modelo');
   },
 
   /**
    * Aplica um modelo ao projeto sem apagar nada: preenche só os campos vazios da análise e cria os
    * requisitos e histórias com códigos ainda livres e os diagramas com títulos ainda livres. Aplicar
    * de novo não duplica. As histórias ficam ligadas aos requisitos do projeto pelo código.
+   * `key` é a chave de um modelo do sistema ou o id de um modelo próprio de `userId`.
    */
-  async applyTemplate(project, key) {
-    const tpl = TEMPLATES[key];
-    if (!tpl) throw AppError.notFound('Modelo');
+  async applyTemplate(project, key, userId) {
+    const tpl = TEMPLATES[key] ?? (await this.findUserTemplate(userId, key));
     const projectId = project.id;
     const fill = (text) => (text == null ? text : text.replaceAll('{projeto}', () => project.name)); // função: "$&" no nome não vira padrão
     const tally = (total, created) => ({ created, skipped: total - created });
@@ -137,7 +218,7 @@ export const systemAnalysisService = {
       if (newDiagrams.length) await trx('diagrams').insert(newDiagrams);
 
       return {
-        template: templateSummary(tpl),
+        template: tpl.custom ? userTemplateSummary(tpl) : { ...templateSummary(tpl), custom: false },
         analysis: { filled: Object.keys(analysis) },
         requirements: tally(tpl.requirements.length, newReqs.length),
         userStories: tally(tpl.userStories.length, newStories.length),

@@ -27,6 +27,7 @@ import * as dd from '#modules/data-diagnosis/dataDiagnosis.schemas.js';
 import * as pm from '#modules/pm/pm.schemas.js';
 import * as PMC from '#modules/pm/pm.constants.js';
 import * as dv from '#modules/system-analysis/diagrams.routes.js';
+import { userTemplateExample } from '#modules/system-analysis/templates/userTemplateExample.js';
 
 // Especificação OpenAPI 3.1 gerada a partir dos schemas Zod usados na validação:
 // corpos, filtros, limites e enums nunca divergem do código. Ao criar uma rota nova,
@@ -105,6 +106,7 @@ const PATH_PARAMS = {
   boardId: 'ID do quadro de gestão de projetos',
   attachmentId: 'ID do anexo da tarefa',
   sessionId: 'ID da sessão de Scrum Poker',
+  templateId: 'ID do modelo próprio do usuário',
 };
 
 // Parâmetros de rota que não são uuid
@@ -531,19 +533,50 @@ diagramVersionOps(`${SA}/diagrams`, T_SA);
 
 const templateCounts = object({ created: { type: 'integer' }, skipped: { type: 'integer' } }, ['created', 'skipped']);
 const templateSummarySchema = object({
-  key: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' },
+  key: { type: 'string', description: 'Chave do modelo do sistema ou id do modelo próprio' },
+  name: { type: 'string' }, description: { type: 'string' },
+  custom: { type: 'boolean', description: 'true para os modelos próprios do usuário' },
+  createdAt: { ...dateTime, description: 'Só nos modelos próprios' },
   counts: object({ requirements: { type: 'integer' }, userStories: { type: 'integer' }, diagrams: { type: 'integer' } }),
-}, ['key', 'name', 'counts']);
+}, ['key', 'name', 'custom', 'counts']);
 add('get', `${SA}/templates`, {
   tag: T_SA, summary: 'Listar os modelos de projeto', errors: sectionErrors,
-  description: 'Modelos com conteúdo pronto para iniciar um projeto: ERS de cadastro, autenticação e perfil para sistema web (`ers-auth-profile`), app mobile offline/online (`ers-mobile-offline-online`), app desktop offline/online (`ers-desktop-offline-online`) e app desktop local somente offline (`ers-desktop-local-offline`).',
+  description:
+    'Modelos com conteúdo pronto para iniciar um projeto: ERS de cadastro, autenticação e perfil para sistema web (`ers-auth-profile`), app mobile offline/online (`ers-mobile-offline-online`), app desktop offline/online (`ers-desktop-offline-online`) e app desktop local somente offline (`ers-desktop-local-offline`). ' +
+    'Depois deles vêm os modelos próprios do usuário (`custom: true`, chave = id), os mais recentes primeiro.',
   response: arrayOf(templateSummarySchema),
+});
+add('get', `${SA}/templates/example`, {
+  tag: T_SA, summary: 'Arquivo de exemplo para criar um modelo próprio', errors: sectionErrors,
+  description: 'JSON no formato aceito por `POST /templates`, com instruções em `_ajuda` (descartadas no envio).',
+  response: toSchema(sa.userTemplateSchema),
+});
+add('post', `${SA}/templates`, {
+  tag: T_SA, summary: 'Adicionar um modelo próprio', status: 201, errors: [...sectionErrors],
+  body: sa.userTemplateSchema, example: userTemplateExample, response: templateSummarySchema,
+  description:
+    'Cria um modelo do usuário (até 50) com análise, requisitos, casos de uso e diagramas. Os casos de uso apontam para os requisitos ' +
+    'do próprio modelo por `requirementCode`. Códigos e títulos de diagrama não se repetem. 409 quando o limite de modelos é atingido.',
+});
+add('post', `${SA}/templates/from-project`, {
+  tag: T_SA, summary: 'Salvar o projeto como modelo próprio', status: 201, errors: [...sectionErrors],
+  body: sa.templateFromProjectSchema, response: templateSummarySchema,
+  description: 'Copia a análise, os requisitos, os casos de uso e os diagramas do projeto para um novo modelo do usuário (sem status e sem as imagens dos diagramas).',
+});
+add('get', `${SA}/templates/{templateId}`, {
+  tag: T_SA, summary: 'Baixar um modelo próprio', errors: sectionErrors,
+  description: 'O modelo no formato de `POST /templates`, para editar e enviar de novo.',
+  response: toSchema(sa.userTemplateSchema),
+});
+add('delete', `${SA}/templates/{templateId}`, {
+  tag: T_SA, summary: 'Excluir um modelo próprio', status: 204, errors: sectionErrors,
+  description: 'Os projetos onde o modelo já foi aplicado não mudam.',
 });
 add('post', `${SA}/templates/{templateKey}/apply`, {
   tag: T_SA, summary: 'Aplicar um modelo ao projeto', errors: sectionErrors,
   description:
     'Preenche os campos vazios da análise e cria os requisitos, os casos de uso (histórias de usuário ligadas ao requisito principal) ' +
-    'e os diagramas (PlantUML/Mermaid) do modelo. Nada é apagado: códigos e títulos que já existem no projeto são pulados, ' +
+    'e os diagramas (PlantUML/Mermaid) do modelo (do sistema ou próprio do usuário). Nada é apagado: códigos e títulos que já existem no projeto são pulados, ' +
     'então aplicar de novo não duplica. `{projeto}` nos textos vira o nome do projeto.',
   response: object({
     template: templateSummarySchema,
