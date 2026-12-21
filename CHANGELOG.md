@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.13.0 — 2026-12-21
+
+### Adicionado
+- **Modelos de projeto próprios** (Análise de Sistemas), ao lado dos modelos do sistema: `POST /templates` recebe um
+  JSON com nome, descrição, análise, requisitos, casos de uso e diagramas (os casos de uso apontam para os requisitos
+  do próprio modelo por `requirementCode`); `POST /templates/from-project` salva o projeto atual como modelo;
+  `GET /templates/:templateId` baixa o modelo no mesmo formato e `DELETE` o exclui. Até 50 modelos por usuário,
+  visíveis só para ele.
+- `GET /templates/example`: arquivo de exemplo (`konektron-template/1`) com instruções em `_ajuda`, para o usuário
+  montar o próprio modelo.
+- `GET /templates` traz `custom` em cada modelo e, depois dos modelos do sistema, os do usuário;
+  `POST /templates/:templateKey/apply` aceita também o id de um modelo próprio.
+- Migration `20261221000028_project_templates`.
+
 ## 5.12.0 — 2026-12-17
 
 ### Adicionado

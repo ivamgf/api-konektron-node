@@ -7,6 +7,7 @@ import { audit } from '#services/auditLog.js';
 import { crudRouter } from '#shared/crudRouter.js';
 import { diagramsRouter } from './diagrams.routes.js';
 import * as s from './systemAnalysis.schemas.js';
+import { userTemplateExample } from './templates/userTemplateExample.js';
 import { systemAnalysisService as svc } from './systemAnalysis.service.js';
 
 // Montado em /projects/:projectId/system-analysis (authenticate já aplicado pelo módulo projects)
@@ -27,10 +28,30 @@ router.patch('/analysis', validate({ body: s.analysisUpdateSchema }), async (req
   res.json(await svc.updateAnalysis(req.project.id, req.validated.body)),
 );
 
-// ---------- Modelos de projeto (ex.: ERS de cadastro, autenticação e perfil) ----------
-router.get('/templates', (_req, res) => res.json(svc.listTemplates()));
+// ---------- Modelos de projeto: os do sistema (ex.: ERS web, mobile, desktop) e os próprios do usuário ----------
+router.get('/templates', async (req, res) => res.json(await svc.listTemplates(req.user.id)));
+// Arquivo de exemplo para o usuário montar o próprio modelo
+router.get('/templates/example', (_req, res) => res.json(userTemplateExample));
+router.post('/templates', validate({ body: s.userTemplateSchema }), async (req, res) => {
+  const created = await svc.createUserTemplate(req.user.id, req.validated.body);
+  await audit({ userId: req.user.id, action: 'template.create', description: `${created.key} · ${created.name}`, req });
+  res.status(201).json(created);
+});
+router.post('/templates/from-project', validate({ body: s.templateFromProjectSchema }), async (req, res) => {
+  const created = await svc.createUserTemplateFromProject(req.user.id, req.project, req.validated.body);
+  await audit({ userId: req.user.id, action: 'template.create', description: `${created.key} · ${created.name} ← ${req.project.id}`, req });
+  res.status(201).json(created);
+});
+router.get('/templates/:templateId', validate({ params: s.userTemplateParams }), async (req, res) =>
+  res.json(await svc.exportUserTemplate(req.user.id, req.validated.params.templateId)),
+);
+router.delete('/templates/:templateId', validate({ params: s.userTemplateParams }), async (req, res) => {
+  await svc.deleteUserTemplate(req.user.id, req.validated.params.templateId);
+  await audit({ userId: req.user.id, action: 'template.delete', description: req.validated.params.templateId, req });
+  res.status(204).end();
+});
 router.post('/templates/:templateKey/apply', validate({ params: s.templateParams }), async (req, res) => {
-  const result = await svc.applyTemplate(req.project, req.validated.params.templateKey);
+  const result = await svc.applyTemplate(req.project, req.validated.params.templateKey, req.user.id);
   await audit({
     userId: req.user.id,
     action: 'project.template',

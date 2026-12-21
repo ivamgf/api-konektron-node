@@ -117,8 +117,12 @@ Projetos `software`.
 | CRUD | /requirements | filtros `?type=&status=&priority=`; `code` único no projeto (RF1, RNF7...) |
 | CRUD | /user-stories | `asA`/`iWant`/`soThat`, `requirementId` opcional; filtros `?requirementId=&status=` |
 | CRUD | /diagrams | `url` ou `source` (Mermaid, PlantUML...); filtro `?type=` |
-| GET | /templates | modelos de projeto (hoje: `ers-auth-profile`, ERS de cadastro, autenticação e perfil) |
-| POST | /templates/:templateKey/apply | aplica o modelo: preenche campos vazios da análise e cria requisitos, casos de uso e diagramas; não apaga nem duplica |
+| GET | /templates | modelos do sistema (ERS web, mobile, desktop online e desktop offline) e, depois, os modelos próprios do usuário (`custom: true`) |
+| GET | /templates/example | arquivo JSON de exemplo para o usuário montar o próprio modelo |
+| POST | /templates | adiciona um modelo próprio (JSON com análise, requisitos, casos de uso e diagramas; até 50 por usuário) |
+| POST | /templates/from-project | salva o conteúdo atual do projeto como modelo próprio |
+| GET/DELETE | /templates/:templateId | baixa (no formato do POST) ou exclui um modelo próprio |
+| POST | /templates/:templateKey/apply | aplica o modelo (chave do sistema ou id do modelo próprio): preenche campos vazios da análise e cria requisitos, casos de uso e diagramas; não apaga nem duplica |
 
 ### CRISP-DM — `/projects/:projectId/crisp-dm`
 

@@ -6,8 +6,11 @@ import {
   requirementSchema,
   templateParams,
   userStorySchema,
+  userTemplateParams,
+  userTemplateSchema,
 } from '#modules/system-analysis/systemAnalysis.schemas.js';
 import { TEMPLATES, TEMPLATE_KEYS, templateSummary } from '#modules/system-analysis/templates/index.js';
+import { USER_TEMPLATE_FORMAT, userTemplateExample } from '#modules/system-analysis/templates/userTemplateExample.js';
 
 // Quantidades de cada modelo, conforme os documentos de origem (RF, RNF, RD, UC e diagramas)
 const EXPECTED = {
@@ -111,4 +114,46 @@ test('modelos: o nome do projeto entra no lugar de {projeto}', () => {
     assert.ok(tpl.analysis.goal.includes('{projeto}'), tpl.key);
     assert.ok(tpl.analysis.notes.includes('{projeto}'), tpl.key);
   }
+});
+
+// ---------- Modelos próprios do usuário ----------
+test('modelo próprio: o arquivo de exemplo é válido e as instruções são descartadas', () => {
+  const parsed = userTemplateSchema.parse(userTemplateExample);
+  assert.equal(parsed.format, undefined);
+  assert.equal(parsed._ajuda, undefined);
+  assert.equal(parsed.userStories[0].requirementCode, 'RF01');
+  assert.ok(parsed.analysis.goal.includes('{projeto}'));
+  assert.equal(userTemplateExample.format, USER_TEMPLATE_FORMAT);
+});
+
+test('modelo próprio: os modelos do sistema também valem como modelo próprio', () => {
+  for (const tpl of Object.values(TEMPLATES)) {
+    const { key, ...content } = tpl;
+    assert.equal(userTemplateSchema.safeParse(content).success, true, key);
+  }
+});
+
+test('modelo próprio: códigos e títulos repetidos, vínculo inexistente e modelo vazio são recusados', () => {
+  const base = userTemplateSchema.parse(userTemplateExample);
+  const fails = (patch, path) => {
+    const r = userTemplateSchema.safeParse({ ...base, ...patch });
+    assert.equal(r.success, false, path);
+    assert.ok(r.error.issues.some((i) => i.path[0] === path), path);
+  };
+  fails({ requirements: [...base.requirements, base.requirements[0]] }, 'requirements');
+  fails({ userStories: [...base.userStories, base.userStories[0]] }, 'userStories');
+  fails({ diagrams: [...base.diagrams, base.diagrams[0]] }, 'diagrams');
+  fails({ userStories: [{ ...base.userStories[0], requirementCode: 'RF99' }] }, 'userStories');
+  fails({ name: ' ' }, 'name');
+  fails({ analysis: { goal: '  ' }, requirements: [], userStories: [], diagrams: [] }, 'requirements');
+  // só a análise já basta; caso de uso sem requisito também
+  assert.equal(userTemplateSchema.safeParse({ name: 'Só análise', analysis: { goal: 'Objetivo' } }).success, true);
+  const { requirementCode, ...free } = base.userStories[0];
+  assert.ok(requirementCode);
+  assert.equal(userTemplateSchema.safeParse({ name: 'Solto', userStories: [free] }).success, true);
+});
+
+test('modelo próprio: aplicar aceita o id (uuid) além das chaves do sistema', () => {
+  assert.equal(templateParams.safeParse({ templateKey: '0b6f1f9e-3c1a-4c55-9d0e-0a5b2f6d7c11' }).success, true);
+  assert.equal(userTemplateParams.safeParse({ templateId: 'ers-auth-profile' }).success, false);
 });
